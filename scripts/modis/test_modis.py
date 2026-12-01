@@ -65,12 +65,33 @@ class PixelValues(unittest.TestCase):
         v = stack([7, 3])
         self.assertEqual(one(*v), 3)
 
-    def test_bands_independent(self):
+    def test_bands_share_dates(self):
+        # Each band is the median over the same dates.
         values, q, s = stack([100, 200, 300])
         values[:, 1] = [[[5]], [[6]], [[7]]]
-        q[:, 2] = 255
+        values[:, 2] = [[[70]], [[50]], [[60]]]
         out = c.pixel_values(values, q, s)
-        self.assertEqual(out[:, 0, 0].tolist(), [200, 6, c.NONE])
+        self.assertEqual(out[:, 0, 0].tolist(), [200, 6, 60])
+
+    def test_date_bad_in_one_band_drops_for_all(self):
+        values, q, s = stack([100, 200, 300, 400])
+        q[0, 2] = 255
+        out = c.pixel_values(values, q, s)
+        self.assertEqual(out[:, 0, 0].tolist(), [300, 300, 300])
+
+    def test_snow_edge_no_mixed_bands(self):
+        # The only snow-free date is bad in band 2; the snowy dates are
+        # good. Before, bands 0 and 1 took the snow-free value and band 2
+        # the snowy one (false colour). Now the pixel has no value.
+        values, q, s = stack([100, 800, 850], snow=[0, 1, 1])
+        q[0, 2] = 255
+        out = c.pixel_values(values, q, s)
+        self.assertEqual(out[:, 0, 0].tolist(), [c.NONE] * 3)
+
+    def test_seasonal_snow_never_used(self):
+        # Snow-free seen once (bad quality everywhere): not ice, no value.
+        v = stack([100, 800, 850], quality=[255, 0, 0], snow=[0, 1, 1])
+        self.assertEqual(one(*v), c.NONE)
 
 
 class Land(unittest.TestCase):
@@ -78,7 +99,7 @@ class Land(unittest.TestCase):
         types = np.arange(9, dtype=np.uint8)
         types[8] = 255
         land = c.land_fraction(types[None, None, :])
-        self.assertEqual(land[0].tolist(), [0, 255, 128, 0, 255, 0, 0, 0, 0])
+        self.assertEqual(land[0].tolist(), [0, 255, 255, 255, 255, 255, 0, 0, 0])
 
     def test_most_recent_date(self):
         lw = np.array([[[1, 1, 7]], [[7, 255, 255]]], dtype=np.uint8)

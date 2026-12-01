@@ -8,15 +8,24 @@ no network here, so tests drive it directly; `modis.py` does the reading.
 
 Rules, per pixel:
 
-- Good values: a band value counts when it is not the fill value and its
-  band's quality is 0. When a pixel has fewer than 3 such values in a band,
-  quality 1 values count too.
-- Snow-free first: the value per band is the median of the good values on
-  snow-free dates (snow flag 0); a pixel with no good snow-free value uses
-  the median of all its good values.
+- One set of dates per pixel, shared by the three bands, so the bands of
+  a pixel always describe the same ground.
+- Good dates: a date counts when all three bands hold a value (not the
+  fill value) of quality 0. When a pixel has fewer than 3 such dates,
+  dates whose three bands are of quality 0 or 1 count too.
+- Snow-free: the value per band is the median over the good snow-free
+  dates (snow flag 0). Seasonal snow belongs to weather, not here.
+- Permanent ice: a pixel never flagged snow-free on any date (any
+  quality) takes the median over all its good dates.
+- Otherwise (snow-free dates exist but none is good in all three bands)
+  the pixel has no value and is filled as a gap.
 - The median of an even count is the lower of the two middle values.
-- Land fraction from the land-water type of the most recent date that has
-  one: 255 for types 1 and 4, 128 for type 2, 0 otherwise and for fill.
+- Coverage (stored where a land fraction was): the ground MODIS measures,
+  land and inland water alike, from the land-water type of the most recent
+  date that has one: 255 for types 1 to 5 (land, shorelines, shallow
+  inland water, ephemeral water, deep inland water), 0 for the ocean
+  (types 0, 6, 7) and for fill. Lakes take their own measured albedo
+  (about 0.03 to 0.05) instead of leaving the terrain's placeholder.
 - Gaps: a pixel with land above 0 and no value in a band takes the
   land-weighted mean of the valid pixels in the 3 x 3 window around it,
   then 9 x 9, 27 x 27, up to the whole tile, rounded half up. None in the
@@ -51,12 +60,12 @@ VERSION = 1
 
 
 def pixel_values(values, quality, snow):
-    """The per pixel, per band median of the good values.
+    """The per pixel median of each band over one set of dates per pixel.
 
     `values` is `(D, 3, H, W)` int16 (`Albedo_WSA_Band1`, `_Band4`,
     `_Band3` per date), `quality` `(D, 3, H, W)` uint8 (the mandatory
     quality of each band), `snow` `(D, H, W)` uint8 (`Snow_BRDF_Albedo`).
-    Returns `(3, H, W)` uint16, `NONE` where a band has no good value.
+    Returns `(3, H, W)` uint16, `NONE` where a pixel has no usable date.
     """
     values = np.asarray(values)
     quality = np.asarray(quality)
@@ -65,38 +74,37 @@ def pixel_values(values, quality, snow):
     out = np.full(values.shape[1:], NONE, dtype=np.uint16)
     if d == 0:
         return out
+    v = values.astype(np.int32)
+    valid = ((v >= 0) & (v != ALBEDO_FILL)).all(axis=1)
+    q0 = valid & (quality == 0).all(axis=1)
+    q1 = valid & (quality <= 1).all(axis=1)
+    good = np.where((q0.sum(axis=0) < MIN_QUALITY0)[None], q1, q0)
     snow_free = snow == 0
+    sf = good & snow_free
+    ice = ~snow_free.any(axis=0)
+    use = np.where((sf.sum(axis=0) > 0)[None], sf, good & ice[None])
+    n = use.sum(axis=0)
+    idx = np.maximum(n - 1, 0) // 2
     for b in range(values.shape[1]):
-        v = values[:, b].astype(np.int32)
-        q = quality[:, b]
-        valid = (v >= 0) & (v != ALBEDO_FILL)
-        q0 = valid & (q == 0)
-        q1 = valid & (q == 1)
-        n0 = q0.sum(axis=0)
-        good = q0 | (q1 & (n0 < MIN_QUALITY0)[None])
-        sf = good & snow_free
-        use = np.where((sf.sum(axis=0) > 0)[None], sf, good)
-        n = use.sum(axis=0)
-        stacked = np.where(use, v, ALBEDO_FILL)
+        stacked = np.where(use, v[:, b], ALBEDO_FILL)
         stacked.sort(axis=0)
-        idx = np.maximum(n - 1, 0) // 2
         med = np.take_along_axis(stacked, idx[None], axis=0)[0]
         out[b] = np.where(n > 0, med, NONE).astype(np.uint16)
     return out
 
 
 def land_fraction(landwater):
-    """The land fraction `(H, W)` uint8 from `BRDF_Albedo_LandWaterType`
-    per date, `(D, H, W)` uint8 in date order: the type of the most recent
-    date that has one (not 255) gives 255 for types 1 and 4, 128 for type
-    2, and 0 for every other type and for fill."""
+    """The coverage `(H, W)` uint8 from `BRDF_Albedo_LandWaterType` per
+    date, `(D, H, W)` uint8 in date order: the type of the most recent date
+    that has one (not 255) gives 255 for types 1 to 5 (land and inland
+    water) and 0 for the ocean (types 0, 6, 7) and for fill. The name is
+    kept from when only land was covered."""
     landwater = np.asarray(landwater)
     latest = np.full(landwater.shape[1:], 255, dtype=np.uint8)
     for lw in landwater:
         latest = np.where(lw != 255, lw, latest)
     land = np.zeros(latest.shape, dtype=np.uint8)
-    land[(latest == 1) | (latest == 4)] = 255
-    land[latest == 2] = 128
+    land[(latest >= 1) & (latest <= 5)] = 255
     return land
 
 

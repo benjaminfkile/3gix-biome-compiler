@@ -2,7 +2,7 @@
 """The MODIS download and composite (biome plan decisions 1, 2, 4, and 6).
 
     modis.py list --year 2023 --year 2024 --every 8 [--out tiles.json]
-    modis.py composite --tiles tiles.json --tile hHHvVV --work DIR --out DIR
+    modis.py composite --tiles tiles.json --tile hHHvVV --work DIR --out DIR [--keep-dates]
 
 `list` writes the dates (day 1, 1 + every, ... of each year) and, from
 NASA's public granule search (no login), every sinusoidal tile that has
@@ -15,7 +15,8 @@ Earthdata login in `~/.netrc` (never in this repository or an argument),
 keeps per date only the arrays the composite needs (`<work>/<tile>/<date>/`,
 memory mapped when the composite reads them a band of rows at a time),
 deletes the downloads, and writes `<out>/<tile>.bgc` by the rules of
-`composite.py`. A finished `.bgc` means the tile is done; a kept date is
+`composite.py`. With `--keep-dates` the per date arrays stay in
+`<work>/<tile>/` so a later composite re-runs without downloading. A finished `.bgc` means the tile is done; a kept date is
 not downloaded again. The bytes downloaded are added to
 `<work>/bytes/<tile>`.
 """
@@ -262,7 +263,8 @@ def cmd_composite(args):
         if n:
             print(f"composite {args.tile}: band {b}: {n} land pixels without a value")
     c.write_bgc(final, h, v, bands, land)
-    shutil.rmtree(tdir)
+    if not args.keep_dates:
+        shutil.rmtree(tdir)
     print(f"composite {args.tile}: {len(kept)} dates, wrote {final}")
 
 
@@ -278,6 +280,7 @@ def main():
     pc.add_argument("--tile", required=True)
     pc.add_argument("--work", required=True)
     pc.add_argument("--out", required=True)
+    pc.add_argument("--keep-dates", action="store_true")
     args = ap.parse_args()
     if args.cmd == "list":
         cmd_list(args)
