@@ -16,4 +16,5 @@ path = "src/main.rs"
 [dependencies]
 biome-tiles = { path = "../biome-tiles" }
 gx-core = { workspace = true }
+water-tiles = { workspace = true }
 ureq = { version = "3", default-features = false, features = ["rustls"] }

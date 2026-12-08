@@ -4,7 +4,8 @@
 //! tile goes up with `PUT /source/{hash}` unless the hub already has it
 //! (`HEAD /source/{hash}` returns 200), then the manifest with
 //! `PUT /source-manifest` unless `HEAD /source-manifest/{hash}` returns 200.
-//! The hub checks every tile's hash and that the manifest only lists stored
+//! The water state map, when the manifest lists it
+//! ([`crate::water_state`]), goes up the same way. The hub checks every tile's hash and that the manifest only lists stored
 //! tiles. Every request carries the `X-API-Key` header, which needs the
 //! admin capability.
 //!
@@ -24,6 +25,7 @@ use gx_core::manifest::{self, Manifest};
 use gx_core::sha256::{sha256, to_hex, DIGEST_LEN};
 
 use crate::pyramid::{tile_path, MANIFEST_FILE};
+use crate::water_state::{state_path, STATE_ID};
 
 /// The environment variable holding the hub's base URL.
 pub const HUB_URL_VAR: &str = "GX_HUB_URL";
@@ -183,9 +185,14 @@ pub fn upload(out: &Path, hub: Hub, progress: bool) -> Result<UploadReport, Uplo
         if done.contains(&e.sha256) {
             report.skipped += 1;
         } else {
-            let key = TileKey::from_id(e.id)
-                .ok_or_else(|| UploadError(format!("manifest: id {:#x} is not a tile id", e.id)))?;
-            let path = tile_path(out, key);
+            let path = if e.id == STATE_ID {
+                state_path(out)
+            } else {
+                let key = TileKey::from_id(e.id).ok_or_else(|| {
+                    UploadError(format!("manifest: id {:#x} is not a tile id", e.id))
+                })?;
+                tile_path(out, key)
+            };
             let bytes =
                 fs::read(&path).map_err(|err| UploadError(format!("{}: {err}", path.display())))?;
             if bytes.len() as u64 != e.length || sha256(&bytes) != e.sha256 {

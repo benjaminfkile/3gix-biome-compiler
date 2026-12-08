@@ -68,6 +68,49 @@ pub fn world_at(u: f64, v: f64) -> (u8, [u8; BANDS]) {
     (land, albedo)
 }
 
+/// Bounds on the slope of [`land_function`] in `u` and in `v`: the bump
+/// has slope at most 3.08, so `0.5 * 2 * 3.08 + 0.4 * 3 * 3.08` and
+/// `0.4 * 2 * 3.08 + 0.6 * 16`, rounded up.
+const SLOPE: (f64, f64) = (7.0, 13.0);
+
+/// Points per side of the lattice [`ocean_box`] evaluates.
+const BOX_POINTS: u32 = 5;
+
+/// True when the land byte of the world is 0 everywhere in the box `u0` to
+/// `u1`, `v0` to `v1` (as in [`world_at`]), proved from the land function
+/// on a lattice of [`BOX_POINTS`] by [`BOX_POINTS`] points and its slope
+/// bounds. False may also mean that it could not be proved. The water
+/// state map of the synthetic world says all ocean exactly where this
+/// holds for a whole level 0 tile of the fine grid.
+pub fn ocean_box(u0: f64, u1: f64, v0: f64, v1: f64) -> bool {
+    let n = f64::from(BOX_POINTS - 1);
+    let (du, dv) = ((u1 - u0) / n, (v1 - v0) / n);
+    // Every point of the box is within half a step of a lattice point in
+    // each direction.
+    let reach = 0.5 * (SLOPE.0 * du + SLOPE.1 * dv);
+    // The land byte is 0 below this value of the land function.
+    let limit = EDGE * (0.5 / 255.0 - 0.5);
+    for a in 0..BOX_POINTS {
+        for b in 0..BOX_POINTS {
+            let u = u0 + du * f64::from(a);
+            let v = v0 + dv * f64::from(b);
+            if land_function(u, v) + reach >= limit {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// True when [`ocean_box`] holds for tile `(r, c)` of a grid of `rows` by
+/// `cols` equal tiles covering the globe (counted from the north and from
+/// 180 degrees west).
+pub fn ocean_tile(rows: u32, cols: u32, r: u32, c: u32) -> bool {
+    let (rows, cols) = (f64::from(rows), f64::from(cols));
+    let (r, c) = (f64::from(r), f64::from(c));
+    ocean_box(c / cols, (c + 1.0) / cols, r / rows, (r + 1.0) / rows)
+}
+
 /// The level 0 tile `(row, col)` of `grid` filled with [`world`], with the
 /// lattice rules of [`crate::grid`]: columns past 180 degrees wrap and rows
 /// past the south pole repeat the last data row.

@@ -5,13 +5,16 @@
 //! biome-tiler finish <dir> [--grid ROWSxCOLS] [--threads N]
 //! biome-tiler synth <dir> [--grid ROWSxCOLS] [--threads N]
 //! biome-tiler modis-cut <composites> <dir> [--grid ROWSxCOLS] [--threads N]
+//! biome-tiler water-state <file> <dir>
 //! biome-tiler upload <dir>
 //! ```
 //!
 //! `finish` builds levels 1 to 8 from the level 0 tiles in `<dir>`, then
 //! `manifest.bin` and `summary.json`. `synth` writes the level 0 tiles of
 //! the synthetic world, then runs `finish`. `modis-cut` writes the level 0
-//! tiles from the MODIS composites in `<composites>`, then runs `finish`. Both use the 43200 by 86400
+//! tiles from the MODIS composites in `<composites>`, then runs `finish`.
+//! `water-state` checks that `<file>` is the water compiler's state map of
+//! the full fine grid and copies it into `<dir>`, for `finish` to list. Both use the 43200 by 86400
 //! grid unless `--grid` names a smaller one of the same layout. `upload`
 //! reads `GX_HUB_URL` and `GX_API_KEY` from the environment.
 
@@ -23,6 +26,7 @@ use biome_tiler::modis::modis_cut;
 use biome_tiler::pyramid::{finish, Options, Report};
 use biome_tiler::synth::synth;
 use biome_tiler::upload::{upload, Hub};
+use biome_tiler::water_state::import;
 use biome_tiles::Grid;
 use gx_core::sha256::to_hex;
 
@@ -30,6 +34,7 @@ const USAGE: &str = "usage:
   biome-tiler finish <dir> [--grid ROWSxCOLS] [--threads N]
   biome-tiler synth <dir> [--grid ROWSxCOLS] [--threads N]
   biome-tiler modis-cut <composites> <dir> [--grid ROWSxCOLS] [--threads N]
+  biome-tiler water-state <file> <dir>
   biome-tiler upload <dir>";
 
 fn main() -> ExitCode {
@@ -70,6 +75,18 @@ fn run(args: &[String]) -> Result<(), String> {
                 .map_err(|e| e.to_string())?;
             println!("modis-cut: level 0: {written} tiles written, {skipped} already present");
             print_report("modis-cut", &r, start);
+            Ok(())
+        }
+        Some("water-state") => {
+            let [file, dir] = &args[1..] else {
+                return Err(USAGE.into());
+            };
+            let e = import(&PathBuf::from(file), &PathBuf::from(dir))?;
+            println!(
+                "water-state: {} bytes sha256 {} copied; run finish to list it",
+                e.length,
+                to_hex(&e.sha256)
+            );
             Ok(())
         }
         Some("upload") => {

@@ -14,7 +14,11 @@
 //! rows of tiles of level `k - 1` a row of level `k` reads, builds that row
 //! by the rule of [`biome_tiles::grid::coarsen`] (columns past 180 degrees
 //! wrap, rows past the south pole repeat the last row that touches the
-//! globe), and writes it. Last it writes the manifest and the summary.
+//! globe), and writes it. Last it writes the manifest and the summary. The
+//! manifest also lists the water compiler's state map
+//! ([`crate::water_state`]) when the directory holds it, and the summary
+//! says whether it does; without it `finish` warns and the manifest has no
+//! such entry.
 //!
 //! # Determinism and resuming
 //!
@@ -128,6 +132,9 @@ pub struct Report {
     pub manifest_bytes: u64,
     /// SHA-256 of the manifest.
     pub manifest_hash: [u8; DIGEST_LEN],
+    /// Whether the manifest lists the water state map (it is counted in
+    /// `tiles` and `bytes`, not in `levels`).
+    pub water_state: bool,
     /// Coarse tiles written by this run.
     pub written: u64,
     /// Coarse tiles already present with the right hash.
@@ -158,6 +165,7 @@ impl Report {
             ));
         }
         s.push_str("  ],\n");
+        s.push_str(&format!("  \"waterState\": {},\n", self.water_state));
         s.push_str(&format!("  \"tiles\": {},\n", self.tiles));
         s.push_str(&format!("  \"distinctTiles\": {},\n", self.distinct));
         s.push_str(&format!("  \"tileBytes\": {},\n", self.bytes));
@@ -394,6 +402,19 @@ pub fn finish(out: &Path, grid: Grid, opts: Options) -> Result<Report, PyramidEr
         levels[level].tiles += 1;
         levels[level].bytes += e.length;
     }
+    let water_state = match crate::water_state::entry(out)? {
+        Some(e) => {
+            entries.insert(e.id, e);
+            true
+        }
+        None => {
+            eprintln!(
+                "finish: warning: no water state map in {}; the manifest has none and the module cannot use it (biome-tiler water-state)",
+                out.display()
+            );
+            false
+        }
+    };
     let mut hashes: Vec<[u8; DIGEST_LEN]> = entries.values().map(|e| e.sha256).collect();
     hashes.sort_unstable();
     hashes.dedup();
@@ -411,6 +432,7 @@ pub fn finish(out: &Path, grid: Grid, opts: Options) -> Result<Report, PyramidEr
         bytes,
         manifest_bytes: mbytes.len() as u64,
         manifest_hash: manifest::manifest_hash(&mbytes),
+        water_state,
         written,
         skipped,
     };

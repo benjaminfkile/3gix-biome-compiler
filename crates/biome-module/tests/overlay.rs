@@ -107,13 +107,25 @@ fn coverage_and_albedo_follow_the_world() {
 fn the_record_decides_the_frame() {
     let k = key(0, 10, 0, 315);
     let tiles = tiles_for(&[k]);
-    let own = compile(&fixture::frame(), &ChunkKey::Surface(k), &tiles).unwrap();
+    let own = compile(
+        &fixture::frame(),
+        &ChunkKey::Surface(k),
+        Some(fixture::state_map()),
+        &tiles,
+    )
+    .unwrap();
     assert!(matches!(decode(&k, &own), Ok(Overlay::Tile(_))));
     let other = Frame::from_record(&fixture::record_of(5)).unwrap();
-    let empty = compile(&other, &ChunkKey::Surface(k), &tiles).unwrap();
+    let empty = compile(&other, &ChunkKey::Surface(k), None, &tiles).unwrap();
     assert_eq!(decode(&k, &empty), Ok(Overlay::Empty(k)));
     // A key of the other frame, with that frame's record, is filled.
     let k5 = SurfaceKey::new(5, 0, 10, 0, 315).unwrap();
-    let filled = compile(&other, &ChunkKey::Surface(k5), &tiles).unwrap();
+    let filled = compile(
+        &other,
+        &ChunkKey::Surface(k5),
+        Some(fixture::state_map()),
+        &tiles,
+    )
+    .unwrap();
     assert!(matches!(decode(&k5, &filled), Ok(Overlay::Tile(_))));
 }

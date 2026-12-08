@@ -64,7 +64,13 @@ fn the_module_is_the_library() {
         }
         let ids = sources(&fixture::frame(), &key);
         assert_eq!(v.sources().unwrap(), ids, "{}", v.name);
-        let direct = compile(&fixture::frame(), &key, &fixture::tiles(&ids)).unwrap();
+        let direct = compile(
+            &fixture::frame(),
+            &key,
+            Some(fixture::state_map()),
+            &fixture::tiles(&ids),
+        )
+        .unwrap();
         assert_eq!(v.answer().unwrap(), direct, "{}", v.name);
     }
 }
@@ -74,7 +80,7 @@ fn tiny_fixture_tiles() {
     // Every fixture tile the vectors carry stays small.
     for v in VECTORS.iter() {
         for id in v.sources().unwrap() {
-            let n = fixture::tile(id).encode().len();
+            let n = fixture::source_bytes(id).len();
             assert!(n <= 16 * 1024, "{} tile {id}: {n} bytes", v.name);
         }
     }
