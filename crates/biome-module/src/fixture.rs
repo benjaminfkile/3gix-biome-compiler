@@ -10,18 +10,25 @@
 //! sampled coarser rather than built by the pyramid's averaging, which is
 //! all the module's tests need.
 //!
+//! [`state_map`] is the water compiler's state map of the same world on
+//! the full fine grid: a level 0 tile is all ocean where
+//! [`biome_tiles::fixture::ocean_tile`] proves the world has no land in its
+//! square, and stored otherwise.
+//!
 //! [`record`] is the frame record the system layer answers for the frame
 //! the module fills; the tests and the conformance vectors pass it as the
 //! layer's frames slot. Nothing here is on the module's output path.
 
 use std::collections::BTreeMap;
+use std::sync::OnceLock;
 
-use biome_tiles::fixture::world_at;
+use biome_tiles::fixture::{ocean_tile, world_at};
 use biome_tiles::tile::{BANDS, LAND};
 use biome_tiles::{Tile, TileKey};
 use gx_core::frame_record::FrameRecord;
 use gx_core::units::{Kilograms, Meters, Vec3};
 
+use crate::ends::{StateMap, TileState, STATE_ID};
 use crate::frame::Frame;
 use crate::overlay::GRID;
 
@@ -88,9 +95,53 @@ pub fn tile(id: u64) -> Tile {
     Tile::new(key, planes).expect("a full tile")
 }
 
-/// The fixture tiles with these ids.
+/// The fixture tiles with these ids, leaving out [`STATE_ID`].
 pub fn tiles(ids: &[u64]) -> BTreeMap<u64, Tile> {
-    ids.iter().map(|&id| (id, tile(id))).collect()
+    ids.iter()
+        .filter(|&&id| id != STATE_ID)
+        .map(|&id| (id, tile(id)))
+        .collect()
+}
+
+/// The state map of `rows` by `cols` level 0 tiles (`cols = 2 rows`) of
+/// the synthetic world: all ocean where it has no land, stored elsewhere.
+pub fn state_map_of(rows: u32, cols: u32) -> StateMap {
+    let mut states = Vec::with_capacity(rows as usize * cols as usize);
+    for r in 0..rows {
+        for c in 0..cols {
+            states.push(if ocean_tile(rows, cols, r, c) {
+                TileState::Ocean
+            } else {
+                TileState::Stored
+            });
+        }
+    }
+    StateMap::new(rows, cols, states).expect("a fine grid's shape")
+}
+
+/// The state map of the synthetic world on the full fine grid, made once.
+pub fn state_map() -> &'static StateMap {
+    static MAP: OnceLock<StateMap> = OnceLock::new();
+    MAP.get_or_init(|| {
+        let g = water_tiles::Grid::FINE;
+        state_map_of(g.tile_rows(0), g.tile_cols(0))
+    })
+}
+
+/// The encoded bytes of [`state_map`], made once.
+pub fn state_bytes() -> &'static [u8] {
+    static BYTES: OnceLock<Vec<u8>> = OnceLock::new();
+    BYTES.get_or_init(|| state_map().encode())
+}
+
+/// The bytes of the source tile `id`: [`state_bytes`] for [`STATE_ID`],
+/// else [`tile`] encoded.
+pub fn source_bytes(id: u64) -> Vec<u8> {
+    if id == STATE_ID {
+        state_bytes().to_vec()
+    } else {
+        tile(id).encode()
+    }
 }
 
 #[cfg(test)]

@@ -94,7 +94,8 @@ fn the_same_bytes_on_any_thread_count_and_resumable() {
         fs::read(b.join(MANIFEST_FILE)).unwrap()
     );
     assert_eq!(wa, u64::from(g.tile_rows(0) * g.tile_cols(0)));
-    assert_eq!(ra.written + 45, ra.tiles);
+    // 45 level 0 tiles and the water state map are not coarse tiles.
+    assert_eq!(ra.written + 46, ra.tiles);
 
     // Running again writes nothing and gives the same manifest.
     let opts = Options {
@@ -103,7 +104,7 @@ fn the_same_bytes_on_any_thread_count_and_resumable() {
     };
     let (again, w, s) = synth(&a, g, opts).unwrap();
     assert_eq!((w, again.written), (0, 0));
-    assert_eq!(s + again.skipped, again.tiles);
+    assert_eq!(s + again.skipped + 1, again.tiles);
     assert_eq!(again.manifest_hash, ra.manifest_hash);
 
     // A damaged coarse tile is rewritten by finish.
@@ -168,10 +169,11 @@ fn golden_tiles_on_the_full_grid() {
         let bytes = fs::read(tile_path(&dir, key)).unwrap();
         assert_eq!(to_hex(&sha256(&bytes)), want, "{key}");
     }
-    assert_eq!(report.tiles, 86459);
+    // Every tile and the water state map.
+    assert_eq!(report.tiles, 86460);
     assert_eq!(
         to_hex(&report.manifest_hash),
-        "eb8a8567fe6a6e0581394cabf0042dba3e1efa3bb612cd9e8236b4997cfb7244"
+        "bd00894e9a12fdb5555590a2aad61137ba264beb863d8b5f83c5369830053a14"
     );
     // One level 0 tile is one degree, every tile exists at every level.
     assert_eq!(report.levels[0].tiles, 64800);

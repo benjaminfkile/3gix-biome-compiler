@@ -67,11 +67,20 @@ pub fn holds_pole(key: &SurfaceKey) -> bool {
 /// longitudes unwrapped from the first vertex's, so a box across 180
 /// degrees reaches past it). A tile holding a pole spans every longitude.
 pub fn bounds(key: &SurfaceKey) -> (f64, f64, f64, f64) {
-    let last = TILE_QUADS as i64;
-    let (lat0, lon0) = lat_lon(key, 0, 0);
+    bounds_widened(key, 0)
+}
+
+/// The box of [`bounds`] taken over the tile's vertices and `quads` more
+/// rings of vertices of its level around them: the tile's square widened
+/// on every side by `quads` quads. A tile holding a pole spans every
+/// longitude; a ring of one quad or less around a tile that does not hold
+/// one never reaches a pole.
+pub fn bounds_widened(key: &SurfaceKey, quads: i64) -> (f64, f64, f64, f64) {
+    let (first, last) = (-quads, TILE_QUADS as i64 + quads);
+    let (lat0, lon0) = lat_lon(key, first, first);
     let (mut lat_lo, mut lat_hi, mut lon_lo, mut lon_hi) = (lat0, lat0, lon0, lon0);
-    for j in 0..=last {
-        for i in 0..=last {
+    for j in first..=last {
+        for i in first..=last {
             let (lat, mut lon) = lat_lon(key, i, j);
             if lon - lon0 > PI {
                 lon -= 2.0 * PI;
@@ -173,6 +182,7 @@ pub fn tile(
         parent_coverage: parent.iter().map(|v| v.0).collect(),
         parent_albedo: parent.iter().map(|v| v.1).collect(),
         parent_roughness: parent.iter().map(|v| v.2).collect(),
+        agitation: None,
     }))
 }
 

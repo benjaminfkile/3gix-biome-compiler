@@ -13,8 +13,9 @@ name = "biome-module"
 version = "0.1.0"
 dependencies = [
  "biome-tiles",
- "gx-core",
+ "gx-core 0.1.0 (git+https://github.com/benjaminfkile/3gix-core?rev=962c1fa16792e0c9e037691008d0861b23483859)",
  "gx-module-guest",
+ "water-tiles",
 ]
 
 [[package]]
@@ -22,15 +23,16 @@ name = "biome-tiler"
 version = "0.1.0"
 dependencies = [
  "biome-tiles",
- "gx-core",
+ "gx-core 0.1.0 (git+https://github.com/benjaminfkile/3gix-core?rev=962c1fa16792e0c9e037691008d0861b23483859)",
  "ureq",
+ "water-tiles",
 ]
 
 [[package]]
 name = "biome-tiles"
 version = "0.1.0"
 dependencies = [
- "gx-core",
+ "gx-core 0.1.0 (git+https://github.com/benjaminfkile/3gix-core?rev=962c1fa16792e0c9e037691008d0861b23483859)",
  "zstd",
 ]
 
@@ -89,7 +91,15 @@ dependencies = [
 [[package]]
 name = "gx-core"
 version = "0.1.0"
-source = "git+https://github.com/benjaminfkile/3gix-core?rev=d35bec7d14bc5c50fd46127c8114ec9d200fa7cf#d35bec7d14bc5c50fd46127c8114ec9d200fa7cf"
+source = "git+https://github.com/benjaminfkile/3gix-core?rev=57e030f00d3aad406c17cd02c6ffbd11687af8ba#57e030f00d3aad406c17cd02c6ffbd11687af8ba"
+dependencies = [
+ "zstd",
+]
+
+[[package]]
+name = "gx-core"
+version = "0.1.0"
+source = "git+https://github.com/benjaminfkile/3gix-core?rev=962c1fa16792e0c9e037691008d0861b23483859#962c1fa16792e0c9e037691008d0861b23483859"
 dependencies = [
  "zstd",
 ]
@@ -97,9 +107,9 @@ dependencies = [
 [[package]]
 name = "gx-module-guest"
 version = "0.1.0"
-source = "git+https://github.com/benjaminfkile/3gix-core?rev=d35bec7d14bc5c50fd46127c8114ec9d200fa7cf#d35bec7d14bc5c50fd46127c8114ec9d200fa7cf"
+source = "git+https://github.com/benjaminfkile/3gix-core?rev=962c1fa16792e0c9e037691008d0861b23483859#962c1fa16792e0c9e037691008d0861b23483859"
 dependencies = [
- "gx-core",
+ "gx-core 0.1.0 (git+https://github.com/benjaminfkile/3gix-core?rev=962c1fa16792e0c9e037691008d0861b23483859)",
 ]
 
 [[package]]
@@ -283,6 +293,15 @@ name = "wasi"
 version = "0.11.1+wasi-snapshot-preview1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ccf3ec651a847eb01de73ccad15eb7d99f80485de043efb2f370cd654f4ea44b"
+
+[[package]]
+name = "water-tiles"
+version = "0.1.0"
+source = "git+https://github.com/benjaminfkile/3gix-water-compiler?rev=5baa29be9acda2486e9b225c186a8526d7a26132#5baa29be9acda2486e9b225c186a8526d7a26132"
+dependencies = [
+ "gx-core 0.1.0 (git+https://github.com/benjaminfkile/3gix-core?rev=57e030f00d3aad406c17cd02c6ffbd11687af8ba)",
+ "zstd",
+]
 
 [[package]]
 name = "webpki-roots"

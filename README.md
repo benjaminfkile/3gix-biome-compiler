@@ -50,14 +50,16 @@ Each block is 240 x 240 values, north row first, west column first. Albedo is re
 biome-tiler finish <dir> [--grid ROWSxCOLS] [--threads N]
 biome-tiler synth <dir> [--grid ROWSxCOLS] [--threads N]
 biome-tiler modis-cut <composites> <dir> [--grid ROWSxCOLS] [--threads N]
+biome-tiler water-state <file> <dir>
 biome-tiler upload <dir>
 ```
 
-- `finish` builds levels 1 to 8 from the level 0 tiles in `<dir>/tiles/0`, then writes `manifest.bin` (the core manifest format, tile id to the SHA-256 of its bytes) and `summary.json` (tiles and bytes per level, the manifest hash).
-- `synth` writes the level 0 tiles of the synthetic world, then runs `finish`.
+- `finish` builds levels 1 to 8 from the level 0 tiles in `<dir>/tiles/0`, then writes `manifest.bin` (the core manifest format, tile id to the SHA-256 of its bytes) and `summary.json` (tiles and bytes per level, whether the water state map is listed, the manifest hash). When `<dir>/tiles/water-state.3gwm` is there, the manifest lists it under the water compiler's id for it (`water_tiles::state::STATE_ID`); without it `finish` still runs, warns, and lists no such entry.
+- `water-state` checks that `<file>` decodes as the water compiler's state map of the full fine grid and copies it to `<dir>/tiles/water-state.3gwm` (see "The water state map and ENDS").
+- `synth` writes the level 0 tiles of the synthetic world and a state map of the same world (all ocean where the world provably has no land in a quarter degree tile, `biome_tiles::fixture::ocean_tile`), then runs `finish`.
 - `modis-cut` writes the level 0 tiles from the MODIS composites in `<composites>` (see below), then runs `finish`.
 - `--grid` uses a smaller grid of the same layout, for tests.
-- `upload` sends every tile with `PUT /source/{hash}` unless `HEAD /source/{hash}` says the hub has it, then the manifest. It reads `GX_HUB_URL` and `GX_API_KEY` from the environment only (see `.env.example`).
+- `upload` sends every tile and the state map with `PUT /source/{hash}` unless `HEAD /source/{hash}` says the hub has it, then the manifest. It reads `GX_HUB_URL` and `GX_API_KEY` from the environment only (see `.env.example`).
 
 Output is deterministic (the same input gives the same bytes on any thread count) and resumable (a tile already on disk with the right hash is not rewritten).
 
@@ -65,7 +67,7 @@ Output is deterministic (the same input gives the same bytes on any thread count
 
 `biome-module` is an overlay layer's module (`client-compute.md` section 2.2 and section 10). It reads one input, a frames slot holding the record of the frame it fills (`matter-format.md` section 11), and fills the frame that record names; `gx_inputs` returns an empty list. An empty record, or a number of records other than one, fails with the reason.
 
-For a surface key `s-{frameId}-{face}-{level}-{x}-{y}` of the record's frame it samples every vertex's WGS84 latitude and longitude (bit for bit the terrain module's) on pyramid level `k(level)`, the coarsest whose equatorial sample spacing is no larger than the tile's vertex spacing there. Coverage is the land fraction, albedo the land albedo, roughness 0.9, each stored as `round(value * 255)`. The parent values at the even vertices are the same at `k(level - 1)`, so they equal the parent tile's own values. A tile with no coverage anywhere is the empty overlay tile. `gx_sources` lists the tiles of both levels the bilinear stencil can read in the tile's latitude and longitude box; a tile holding a pole spans every longitude. Surface keys of other frames get the empty overlay tile, cells the empty section, the registry key the empty registry, and frame keys the empty record.
+For a surface key `s-{frameId}-{face}-{level}-{x}-{y}` of the record's frame it samples every vertex's WGS84 latitude and longitude (bit for bit the terrain module's) on pyramid level `k(level)`, the coarsest whose equatorial sample spacing is no larger than the tile's vertex spacing there. Coverage is the land fraction, albedo the land albedo, roughness 0.9, each stored as `round(value * 255)`. The parent values at the even vertices are the same at `k(level - 1)`, so they equal the parent tile's own values. A tile with no coverage anywhere is the empty overlay tile. `gx_sources` lists the tiles of both levels the bilinear stencil can read in the tile's latitude and longitude box (a tile holding a pole spans every longitude), then the water state map; the key first gets the ENDS answer of the next section when it qualifies, and nothing else is read then. A layer whose manifest lacks the state map fails at every surface key of its frame: a module of this version needs a manifest with the map. Surface keys of other frames get the empty overlay tile, cells the empty section, the registry key the empty registry, and frame keys the empty record.
 
 The layer config `scripts/publish.sh` puts:
 
@@ -85,10 +87,23 @@ sh scripts/build-module.sh
 sh scripts/publish.sh SOURCE_MANIFEST_SHA256
 ```
 
-- `--tiles DIR` reads `DIR/{level}/{row}/{col}.3gba` (the `tiles` directory `biome-tiler` writes); `--fixture` uses the synthetic world on the real tile ids.
+- `--tiles DIR` reads `DIR/{level}/{row}/{col}.3gba` and `DIR/water-state.3gwm` (the `tiles` directory `biome-tiler` writes); `--fixture` uses the synthetic world on the real tile ids and its state map on the full fine grid.
 - `conformance DIR` regenerates the vectors in `conformance/module` (`tests/conformance.rs` requires them to match; `scripts/ci.sh` runs them through the built module natively and under Node with the core determinism harness).
 - `build-module.sh` builds `target/module/biome.wasm` and prints its size and SHA-256.
 - `publish.sh` uploads the module and puts layer `biome`. It reads `GX_HUB_URL`, `GX_API_KEY`, `GX_SPACE_ID`, and `GX_FRAME_ID` (default 4) from the environment only.
+
+### The water state map and ENDS
+
+Most of the planet is open sea, where this layer has nothing. An empty overlay tile of version 3 may carry the ENDS flag (`matter-format.md` sections 12.4 and 12.5): every key of the layer below it is empty too, and clients never ask for them (`client-compute.md` section 2.4). The pyramid's land fractions cannot promise that, since an islet rounds to 0 in a coarse tile. The water compiler's state map can: for every level 0 tile of its fine grid (720 by 1440 tiles, a quarter degree each) it says whether the tile is all ocean (`water_tiles::state`, its README's part on the state map).
+
+For a surface key of its frame, the module (`biome_module::ends`) takes the key's latitude and longitude box widened on every side by one quad of the key's level (the vertices of one more ring around the tile, the border the overlay and its parent values can reach, plus `ANGLE_MARGIN`; a box holding a pole spans all longitudes). When every level 0 tile of the map that touches that box is all ocean, the answer is the empty overlay tile flagged ENDS and nothing else is read. Otherwise the module works as without the map and may still answer with a plain empty tile. The box of a key below lies inside its ancestor's, so ENDS holds below as the contract requires; `tests/ends.rs` checks it on the fixture world (every key below an ENDS key of levels 0 to 5 of face 0 down to level 7, whole to level 6 and one in four from a fixed seed at level 7, is empty by the path without the map). On the fixture world 91 of the 384 level 3 keys get ENDS.
+
+The order of work for a real layer: run the water compiler's `water-tiler land-water-finish` first (it writes `tiles/fine/state.3gwm` in its output), then `biome-tiler water-state THAT_FILE OUT`, then `finish` (or `modis-cut`) and `upload` here. The map must be the one of a cut of the full fine grid.
+
+### Pins
+
+- `gx-core` and `gx-module-guest`: `3gix-core` revision `962c1fa16792e0c9e037691008d0861b23483859` (ENDS, overlay version 3).
+- `water-tiles`: `3gix-water-compiler` revision `5baa29be9acda2486e9b225c186a8526d7a26132`, for the state map only (its type, decoding, `STATE_ID`, and the fine grid's layout). It brings its own `gx-core` revision into the build; `scripts/ci.sh` compares the zstd lock with the checkout of the pinned `gx-core` revision.
 
 Run `sh scripts/ci.sh` (with `CARGO_BUILD_JOBS=4` in small containers) before committing.
 
@@ -102,8 +117,10 @@ Per pixel and band, `scripts/modis/composite.py`:
 
 - counts a value when it is not the fill value and its band's quality is 0; with fewer than 3 such values, quality 1 values count too;
 - takes the median of the good values on snow-free dates, or of all good values when there is none snow-free (permanent ice stays white, seasonal snow does not count); the median of an even count is the lower middle value;
-- takes the land fraction from the most recent land-water type: 255 for land and ephemeral water, 128 for shorelines, 0 otherwise;
+- takes the land fraction from the most recent land-water type: 255 for land-water types 1 to 5 (land, shorelines, shallow inland water, ephemeral water, deep inland water), 0 otherwise (the ocean types); there is no value 128;
 - fills a land pixel with no value with the land-weighted mean of the valid pixels in the 3 x 3 window around it, then 9 x 9, 27 x 27, up to the whole tile, rounded half up (none in the tile is reported).
+
+Inland water too thin to draw as matter is still painted from far away (decision 8 of the water plan) with no further code: the composite covers inland water with its measured albedo, and those pixels count as land here.
 
 It writes `hHHvVV.bgc`: magic `3GBC`, version `u16` 1, `h` `u8`, `v` `u8`, then planar 2400 x 2400 blocks, row 0 first: three `u16` bands (albedo times 1000, 65535 for none) and the `u8` land fraction, little-endian. The file is written under a temporary name and renamed, so a finished file is whole and means the tile is done.
 

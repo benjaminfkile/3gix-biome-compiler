@@ -20,3 +20,4 @@ path = "src/main.rs"
 biome-tiles = { path = "../biome-tiles" }
 gx-core = { workspace = true }
 gx-module-guest = { workspace = true }
+water-tiles = { workspace = true }

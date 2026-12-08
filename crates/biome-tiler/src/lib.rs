@@ -13,6 +13,8 @@
 //! - [`modis`]: level 0 cut from MODIS albedo composites.
 //! - [`synth`]: the synthetic world as a pyramid, for tests and timing.
 //! - [`upload`]: the uploader.
+//! - [`water_state`]: the water compiler's state map as a source tile, for
+//!   the ENDS flag of the module.
 
 #![warn(missing_docs)]
 
@@ -20,3 +22,4 @@ pub mod modis;
 pub mod pyramid;
 pub mod synth;
 pub mod upload;
+pub mod water_state;

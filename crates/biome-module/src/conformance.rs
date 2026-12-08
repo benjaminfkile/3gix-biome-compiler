@@ -8,7 +8,8 @@
 //! the system module's record of the frame, [`crate::fixture::record`]),
 //! `NAME.input-list.bin` (the input list `gx_inputs` returns: always
 //! empty), `NAME.tiles.bin` (the tile bytes passed to `gx_compile`: the
-//! fixture tiles of [`crate::fixture`] for exactly the ids `gx_sources`
+//! fixture tiles of [`crate::fixture`] and the state map
+//! [`crate::fixture::state_bytes`] for exactly the ids `gx_sources`
 //! returns), `NAME.inputs.bin` (the input bytes passed to `gx_compile`: the
 //! frame record alone), and `NAME.sha256` (lowercase hex of the expected
 //! answer), plus `index.json` saying what each covers. The core
@@ -32,6 +33,7 @@ use gx_core::module_io::{
 use gx_core::sha256::{sha256, to_hex};
 use gx_module_guest::{run_compile_v2, run_inputs, run_sources_v2};
 
+use crate::ends::STATE_ID;
 use crate::{fixture, BiomeModule};
 
 /// One conformance vector.
@@ -46,7 +48,7 @@ pub struct Vector {
 }
 
 /// The vectors.
-pub const VECTORS: [Vector; 10] = [
+pub const VECTORS: [Vector; 13] = [
     v(
         "01-level0",
         "s-4-0-0-0-0",
@@ -65,7 +67,7 @@ pub const VECTORS: [Vector; 10] = [
     v(
         "04-ocean",
         "s-4-0-10-0-0",
-        "an all ocean tile: the empty overlay tile",
+        "an all ocean tile: the empty overlay tile flagged ENDS",
     ),
     v("05-polar", "s-4-4-3-3-3", "a tile holding the north pole"),
     v(
@@ -80,6 +82,21 @@ pub const VECTORS: [Vector; 10] = [
         "10-other-frame",
         "s-5-0-2-1-1",
         "a surface key of another frame: the empty overlay tile",
+    ),
+    v(
+        "11-ocean-below",
+        "s-4-0-11-1-1",
+        "a key below 04-ocean: the empty overlay tile flagged ENDS",
+    ),
+    v(
+        "12-ocean-level2",
+        "s-4-0-2-1-1",
+        "an all ocean key at level 2 (the fixture world has none at level 1): the empty overlay tile flagged ENDS",
+    ),
+    v(
+        "13-near-coast",
+        "s-4-0-6-36-4",
+        "an empty key with land in its widened box: the empty overlay tile, not flagged ENDS",
     ),
 ];
 
@@ -135,7 +152,7 @@ impl Vector {
         let ids = self.sources()?;
         let encoded: Vec<(u64, Vec<u8>)> = ids
             .iter()
-            .map(|&id| (id, fixture::tile(id).encode()))
+            .map(|&id| (id, fixture::source_bytes(id)))
             .collect();
         let tiles: Vec<Tile> = encoded
             .iter()
@@ -174,9 +191,10 @@ pub fn files() -> Result<Vec<(String, Vec<u8>)>, String> {
         let sources: Vec<String> = vec
             .sources()?
             .iter()
-            .map(|&id| {
-                let k = TileKey::from_id(id).expect("module ids are tile ids");
-                format!("\"{}/{}/{}\"", k.level, k.row, k.col)
+            .map(|&id| match TileKey::from_id(id) {
+                _ if id == STATE_ID => "\"water-state\"".to_string(),
+                Some(k) => format!("\"{}/{}/{}\"", k.level, k.row, k.col),
+                None => panic!("module ids are tile ids or the state map's"),
             })
             .collect();
         let comma = if i + 1 < VECTORS.len() { "," } else { "" };
